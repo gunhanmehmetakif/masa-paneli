@@ -9,6 +9,7 @@
  * Capacitive touchscreen libraries
  * TouchLib: https://github.com/mmMicky/TouchLib.git
  ******************************************************************************/
+#include "link.h"   // link_log(), so bring-up reaches the bridge log too
 
 /* uncomment for XPT2046 */
 // #define TOUCH_XPT2046
@@ -117,11 +118,11 @@ bool touch_bringup()
     }
     touch_addr = found;
     touch->init();
-    Serial.printf("touch: GT911 0x%02X adresinde hazir\n", found);
+    link_log("touch: GT911 0x%02X adresinde hazir", found);
     return true;
   }
 
-  Serial.println("touch: GT911 yanit vermiyor!");
+  link_log("touch: GT911 yanit vermiyor!");
   return false;
 }
 #endif

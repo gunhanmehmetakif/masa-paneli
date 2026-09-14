@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "link.h"
 #include <Arduino.h>
 #include <I2S.h>
 #include <math.h>
@@ -70,7 +71,7 @@ void audio_begin()
   audio_ready = I2S.begin(I2S_PHILIPS_MODE, AUDIO_SAMPLE_RATE, 16);
   if (!audio_ready)
   {
-    Serial.println("I2S init failed");
+    link_log("I2S init failed");
     return;
   }
   i2s_silence(2200); // prime the DMA buffer with real silence, not garbage (ring buffer holds ~2048 frames)
@@ -78,13 +79,13 @@ void audio_begin()
   click_queue = xQueueCreate(4, sizeof(ClickReq));
   if (!click_queue)
   {
-    Serial.println("click queue alloc failed");
+    link_log("click queue alloc failed");
     audio_ready = false;
     return;
   }
   // Core 0: LVGL and the display flush own core 1, keep them uncontended.
   xTaskCreatePinnedToCore(audio_task, "audio", 4096, NULL, 2, NULL, 0);
-  Serial.printf("Audio ready (BCLK=%d WS=%d DOUT=%d @%d Hz)\n",
+  link_log("Audio ready (BCLK=%d WS=%d DOUT=%d @%d Hz)",
                 I2S_BCLK_PIN, I2S_WS_PIN, I2S_DOUT_PIN, AUDIO_SAMPLE_RATE);
 }
 

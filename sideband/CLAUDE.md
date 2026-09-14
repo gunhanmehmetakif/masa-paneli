@@ -122,6 +122,44 @@ Seçim durumları da stille anlatılır: `LV_STATE_CHECKED` dolgu (ne çalıyor)
 `LV_STATE_USER_1` çerçeve (kullanıcı neyi sabitledi). İkisi de temayı
 kendiliğinden izler, elle boyanmaz.
 
+## WiFi taşıyıcısı
+
+`link_wifi.cpp` + `bridge/link_tcp.py`. **Panel TCP sunucu, köprü istemci** —
+tersi değil, çünkü Windows bu ağı `Public` sayıyor ve dinleyen süreç güvenlik
+duvarı sorusu çıkarıyor, dışarı bağlanan çıkarmıyor. Ayrıca her upload öncesi
+durdurulan taraf köprü; yeniden bağlanma mantığı orada olmalı.
+
+Adres keşfi üç katman: diskte hatırlanan son adres → mDNS (`_sideband._tcp`,
+`python-zeroconf` kendi mDNS'ini konuşuyor, Bonjour gerekmiyor) → panelin 2
+sn'de bir yolladığı UDP işaret paketi. Sonuncusu yedek değil sigorta:
+multicast misafir ağlarında ve bazı mesh'lerde sessizce düşer.
+
+```bash
+cd firmware && pio run -e JC4827W543_wifi -t upload   # WiFi sürümü
+bridge/... sideband_bridge.py --wifi                   # köprü WiFi ile
+bridge/... sideband_bridge.py --wifi 192.168.1.11      # keşfi atla, sabit adres
+```
+
+Kimlik bilgisi şimdilik `src/wifi_secrets.h` (gitignore'da,
+`wifi_secrets.h.example`'a bak). Kalıcı çözüm köprüden NVS'e yollamak.
+
+**Ölçülenler — tahmin etmeye değmez:**
+
+- **Panel senin bağlı olduğun ağa giremeyebilir.** ESP32-S3 sadece 2,4 GHz.
+  Bu evde router bantları ayrı SSID yayınlıyor (`GUNHAN-6G` / `GUNHAN-2.4G`) ve
+  PC 6 GHz'de duruyor. "PC'nin ağını panele yolla" mantığı bu yüzden yanlış;
+  doğrusu birden çok aday yollayıp `WiFiMulti`'ye seçtirmek — panelin telsizi
+  neyi gördüğünü bilen tek taraf.
+- Router bantları tek LAN'a köprülüyor: panel `192.168.1.11`, PC
+  `192.168.1.6`, ping 3-12 ms. Bantlar arası sorun yok.
+- **WPA3-Personal çalışıyor.** Arduino core 2.0.17 ile `GUNHAN-2.4G`'ye
+  sorunsuz bağlandı.
+- `netsh wlan show profile name="X" key=clear` parolayı **yönetici hakkı
+  olmadan** veriyor. Ama `netsh wlan show interfaces` ve ağ taraması Konum
+  izni + yükseltme istiyor; bağlı ağın adını `Get-NetConnectionProfile`'dan
+  al. O da aynı isimli profiller varsa sona " 2", " 4" ekliyor, temizlemek
+  gerek.
+
 ## Komutlar
 
 ```bash

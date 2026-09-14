@@ -1,4 +1,5 @@
 #include "board.h"
+#include "link.h"
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <lvgl.h>
@@ -49,7 +50,7 @@ static void my_touchpad_read(lv_indev_drv_t *indev_driver, lv_indev_data_t *data
     {
       // Nothing in this UI is held for six seconds, so treat it as a fault and
       // rebuild the controller rather than staying deaf until the next reboot.
-      Serial.println("touch: takildi, yeniden baslatiliyor");
+      link_log("touch: takildi, yeniden baslatiliyor");
       s_pressStartMs = 0;
       data->state = LV_INDEV_STATE_REL;
       touch_bringup();
@@ -71,7 +72,7 @@ bool board_begin()
 {
   if (!gfx->begin())
   {
-    Serial.println("gfx->begin() failed!");
+    link_log("gfx->begin() failed!");
     return false;
   }
   gfx->fillScreen(BLACK);
@@ -94,7 +95,7 @@ bool board_begin()
   }
   if (!disp_draw_buf)
   {
-    Serial.println("LVGL disp_draw_buf allocate failed!");
+    link_log("LVGL disp_draw_buf allocate failed!");
     return false;
   }
 

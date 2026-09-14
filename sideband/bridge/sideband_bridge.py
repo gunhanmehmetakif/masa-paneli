@@ -56,6 +56,7 @@ import appicons
 import link_serial
 from link_proto import PanelProtocol
 from link_serial import SerialTransport
+from link_tcp import TcpTransport
 
 from winrt.windows.devices.enumeration import (
     DeviceInformation,
@@ -942,8 +943,8 @@ def claim_single_instance():
 
 
 # ---------------------------------------------------------------- main ------
-async def run(port):
-    link = PanelProtocol(SerialTransport(port))
+async def run(transport):
+    link = PanelProtocol(transport)
     desktop = Desktop()
     audio = AudioDevices()
     headset = Headset()
@@ -1145,6 +1146,10 @@ def main():
     ap.add_argument("--port", help="Panel serial port, e.g. COM11 (default: auto-detect)")
     ap.add_argument("--list", action="store_true", help="List serial ports and exit")
     ap.add_argument("--log", help="Append output to this file instead of the console")
+    ap.add_argument("--wifi", nargs="?", const=True, metavar="HOST:PORT",
+                    help="Reach the panel over Wi-Fi instead of USB. Bare, it "
+                         "discovers the panel; given HOST:PORT it dials that "
+                         "and skips discovery.")
     args = ap.parse_args()
 
     if args.log:
@@ -1163,11 +1168,16 @@ def main():
         print("Zaten calisan bir kopru var; bu kopya kapaniyor.")
         return
 
+    def make_transport():
+        if args.wifi:
+            return TcpTransport(None if args.wifi is True else args.wifi)
+        return SerialTransport(args.port)
+
     # Started at logon, this process has to outlive its own bugs: log the fault
     # and come back rather than leaving the panel dark until someone notices.
     while True:
         try:
-            asyncio.run(run(args.port))
+            asyncio.run(run(make_transport()))
         except KeyboardInterrupt:
             print("kapatildi")
             return

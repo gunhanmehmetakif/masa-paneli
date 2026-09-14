@@ -51,10 +51,16 @@ static int      s_iconTotal = 0;
 static uint8_t  s_iconHave = 0;    // bit per entry that holds a complete icon
 
 static LinkWriter s_writer = NULL;
+static LinkWriter s_mirror = NULL;
 
 void proto_set_writer(LinkWriter writer)
 {
   s_writer = writer;
+}
+
+void proto_set_debug_mirror(LinkWriter mirror)
+{
+  s_mirror = mirror;
 }
 
 // The single point where a line leaves the protocol. Both the command senders
@@ -73,6 +79,7 @@ void link_log(const char *fmt, ...)
   vsnprintf(buf, sizeof(buf), fmt, args);
   va_end(args);
   write_line(buf);
+  if (s_mirror) s_mirror(buf);
 }
 
 void proto_begin()

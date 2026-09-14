@@ -147,7 +147,7 @@ static void cb_theme(lv_event_t *e)
 {
   audio_click(2400.0f, 25);
   theme_toggle();
-  Serial.printf("tema: %s\n", theme_mode() == THEME_DARK ? "koyu" : "acik");
+  link_log("tema: %s", theme_mode() == THEME_DARK ? "koyu" : "acik");
 }
 
 static void build_header(lv_obj_t *scr)
@@ -324,7 +324,7 @@ static void log_layout()
       lv_coord_t bottom = lv_obj_get_y(child) + lv_obj_get_height(child);
       if (bottom > used) used = bottom;
     }
-    Serial.printf("ui: %s sayfasi %d/%d px%s\n", name[i], (int)used, (int)limit,
+    link_log("ui: %s sayfasi %d/%d px%s", name[i], (int)used, (int)limit,
                   used > limit ? "  TASIYOR" : "");
   }
 
@@ -338,7 +338,7 @@ static void log_layout()
   lv_coord_t mini_right = lv_obj_get_x(s_mini_group) + lv_obj_get_width(s_mini_group);
   lv_coord_t clock_left = lv_obj_get_x(s_clock_label);
   lv_coord_t edge = lv_obj_get_x(s_menu_btn) + lv_obj_get_width(s_menu_btn);
-  Serial.printf("ui: ust cubuk kumanda %d px, saat %d px, sag kenar %d/%d px%s\n",
+  link_log("ui: ust cubuk kumanda %d px, saat %d px, sag kenar %d/%d px%s",
                 (int)mini_right, (int)clock_left, (int)edge, UI_W - UI_PAD_X,
                 edge > UI_W - UI_PAD_X ? "  TASIYOR" : "");
 
@@ -384,7 +384,7 @@ void ui_build()
   sync_theme_btn();
   log_layout();
 
-  Serial.printf("tema: %s (kayitli)\n", theme_mode() == THEME_DARK ? "koyu" : "acik");
+  link_log("tema: %s (kayitli)", theme_mode() == THEME_DARK ? "koyu" : "acik");
 }
 
 void ui_tick()

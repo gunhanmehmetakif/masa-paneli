@@ -35,9 +35,11 @@ void proto_set_writer(LinkWriter writer);
 // byte or a whole packet.
 void proto_feed(const uint8_t *data, size_t len);
 
-// Debug text out, printf-style and without a trailing newline in the format.
-// It leaves through the same writer as the protocol: by the wire contract any
-// line that is not a JSON object is log text, and the bridge records it
-// verbatim. That is what keeps Serial.println()-style debugging working after
-// the carrier stops being a serial port.
-void link_log(const char *fmt, ...);
+// An extra destination for link_log() only - never for protocol traffic. The
+// Wi-Fi carrier points this at Serial so the panel still says what it is doing
+// while nothing is connected to it, which is exactly when you need to know.
+// The USB carrier leaves it unset, or every log line would appear twice.
+void proto_set_debug_mirror(LinkWriter mirror);
+
+// link_log() itself is declared in link.h: the whole firmware logs through it,
+// not just carriers.

@@ -132,6 +132,17 @@ typedef void (*AppIconCb)(uint8_t index);
 // `isSource` false = playback devices, true = media sessions.
 typedef void (*DeviceListCb)(const DeviceList &list, bool isSource);
 
+// Debug text out, printf-style, with no trailing newline in the format. This
+// is how the whole firmware logs - not Serial.println(), which only reaches
+// anyone while the carrier happens to be a serial port.
+//
+// The line leaves through the live carrier. By the wire contract any line that
+// is not a JSON object is log text, so the bridge records it verbatim and it
+// lands in bridge.log whatever is carrying it. Carriers that are not the cable
+// also mirror log lines to Serial, so the panel still talks when the network
+// is the thing that is broken.
+void link_log(const char *fmt, ...);
+
 void link_begin();
 
 // Pump the transport. Call from loop(); the callback fires on this thread, so

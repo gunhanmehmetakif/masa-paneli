@@ -31,11 +31,11 @@ void setup()
 {
   link_begin(); // opens Serial - do this before anything wants to log
   delay(200);
-  Serial.println("Sideband boot");
+  link_log("Sideband boot");
 
   if (!board_begin())
   {
-    Serial.println("board bring-up failed");
+    link_log("board bring-up failed");
     return;
   }
 
@@ -45,7 +45,7 @@ void setup()
   state_begin();
   ui_build();
 
-  Serial.println("Setup done");
+  link_log("Setup done");
 }
 
 void loop()
