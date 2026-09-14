@@ -29,7 +29,7 @@
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
 
-#include "wifi_secrets.h"
+#include "wifi_store.h"
 
 #define LINK_TCP_PORT     3141
 #define BEACON_PORT       3142
@@ -112,6 +112,34 @@ static bool join(uint32_t timeoutMs)
   return s_multi.run(timeoutMs) == WL_CONNECTED;
 }
 
+// Hand the stored list to WiFiMulti. Returns how many it took; zero means the
+// panel has never been provisioned and there is nothing to try.
+static uint8_t load_candidates()
+{
+  const uint8_t count = wifi_store_count();
+  for (uint8_t i = 0; i < count; i++)
+  {
+    WifiNet net;
+    if (wifi_store_get(i, net)) s_multi.addAP(net.ssid, net.psk);
+  }
+  return count;
+}
+
+// Credentials can arrive while the panel is running - over the cable, or from
+// a bridge already talking to it. Take them without a reboot.
+//
+// Joining here would be wrong even though it is tempting: this runs from a
+// protocol callback, which runs from loop(), and a scan-and-join blocks for
+// seconds. Instead the new list goes in and the rescan the poll already knows
+// how to do is made due immediately, so the hitch happens where it is already
+// accounted for.
+static void creds_changed()
+{
+  if (!load_candidates()) return;
+  if (WiFi.status() == WL_CONNECTED) return;
+  s_downSince = millis() - RESCAN_AFTER_MS - 1;
+}
+
 void link_begin()
 {
   Serial.setRxBufferSize(8192);
@@ -122,14 +150,21 @@ void link_begin()
   proto_set_debug_mirror(serial_mirror);
   proto_begin();
 
+  wifi_store_on_change(creds_changed);
+
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);        // latency over the milliamps; the panel is mains-fed
   WiFi.setAutoReconnect(true);
 
-  const size_t count = sizeof(WIFI_CANDIDATES) / sizeof(WIFI_CANDIDATES[0]);
-  for (size_t i = 0; i < count; i++)
+  const uint8_t count = load_candidates();
+  if (!count)
   {
-    s_multi.addAP(WIFI_CANDIDATES[i].ssid, WIFI_CANDIDATES[i].psk);
+    // Not an error: a panel that has never been told a network waits to be
+    // provisioned. Say so plainly, because "no Wi-Fi" and "wrong password"
+    // look identical from the outside.
+    link_log("wifi: kayitli ag yok, provisioning bekleniyor");
+    s_downSince = millis();
+    return;
   }
   link_log("wifi: %u aday, baglaniliyor", (unsigned)count);
 

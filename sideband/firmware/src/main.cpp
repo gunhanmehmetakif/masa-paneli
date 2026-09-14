@@ -8,19 +8,22 @@
  * This file is only the bring-up order. Everything else lives behind an
  * interface of its own:
  *
- *   link.h    the wire to the desktop        (USB CDC today, Wi-Fi later)
+ *   link.h    the wire to the desktop        (USB CDC or Wi-Fi)
+ *   wifi_store.h  which networks the panel may join, kept in NVS
  *   board.h   panel, touch and LVGL
  *   audio.h   the click the buttons make
  *   theme.h   every colour, light and dark
  *   state.h   what the desktop is doing, as a model the views read
  *   ui.h      the screen
  *
- * The order below matters: the link opens Serial, so it comes first and
+ * The order below matters. The stored networks come first because a Wi-Fi
+ * carrier reads them while it starts. The link is next: it opens Serial, so
  * everything after it can log. The theme has to exist before any widget is
  * created, because widgets carry its styles rather than colours of their own.
  ******************************************************************************/
 #include <Arduino.h>
 #include "link.h"
+#include "wifi_store.h"
 #include "board.h"
 #include "audio.h"
 #include "theme.h"
@@ -29,6 +32,10 @@
 
 void setup()
 {
+  // Before the link: a Wi-Fi carrier reads the stored networks while coming
+  // up, and this only touches NVS, so it needs no carrier of its own.
+  wifi_store_begin();
+
   link_begin(); // opens Serial - do this before anything wants to log
   delay(200);
   link_log("Sideband boot");

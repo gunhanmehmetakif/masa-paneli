@@ -27,6 +27,7 @@ static SysCb         s_sysCb = NULL;
 static DeviceListCb  s_devCb = NULL;
 static AppListCb     s_appCb = NULL;
 static AppIconCb     s_iconCb = NULL;
+static WifiCredsCb   s_credCb = NULL;
 static char     s_line[RX_LINE_MAX];
 static size_t   s_len = 0;
 static uint32_t s_lastFrameMs = 0;
@@ -128,6 +129,11 @@ void link_on_apps(AppListCb cb)
 void link_on_app_icon(AppIconCb cb)
 {
   s_iconCb = cb;
+}
+
+void link_on_wifi_creds(WifiCredsCb cb)
+{
+  s_credCb = cb;
 }
 
 const uint8_t *link_app_icon(uint8_t index)
@@ -336,6 +342,29 @@ static void handle_icon(JsonDocument &doc)
   }
 }
 
+// Credentials are read straight out of the parsed document: they live only for
+// this call, and the store copies what it keeps. Nothing is logged about them
+// beyond how many arrived - a password that reaches bridge.log is a password
+// written to disk in the clear.
+static void handle_wifi_creds(JsonDocument &doc)
+{
+  if (!s_credCb) return;
+
+  WifiCred creds[CRED_MAX];
+  uint8_t count = 0;
+
+  JsonArrayConst list = doc["d"];
+  for (JsonVariantConst entry : list)
+  {
+    if (count >= CRED_MAX) break;
+    creds[count].ssid = entry[0] | "";
+    creds[count].psk  = entry[1] | "";
+    if (creds[count].ssid[0]) count++;
+  }
+
+  s_credCb(creds, count);
+}
+
 static void handle_line(const char *line)
 {
   // Debug prints share this port; anything that isn't a JSON object is not
@@ -380,6 +409,13 @@ static void handle_line(const char *line)
     s_lastFrameMs = millis();
     s_everConnected = true;
     handle_icon(doc);
+    return;
+  }
+  if (strcmp(type, "wifi") == 0)
+  {
+    s_lastFrameMs = millis();
+    s_everConnected = true;
+    handle_wifi_creds(doc);
     return;
   }
   if (strcmp(type, "np") != 0) return;

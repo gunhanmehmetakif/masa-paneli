@@ -140,8 +140,29 @@ bridge/... sideband_bridge.py --wifi                   # köprü WiFi ile
 bridge/... sideband_bridge.py --wifi 192.168.1.11      # keşfi atla, sabit adres
 ```
 
-Kimlik bilgisi şimdilik `src/wifi_secrets.h` (gitignore'da,
-`wifi_secrets.h.example`'a bak). Kalıcı çözüm köprüden NVS'e yollamak.
+## Provisioning
+
+Kimlik bilgisi derlemede değil, **NVS'te** (`wifi_store.h`, `sideband-wifi`
+ad alanı, en fazla 8 ağ). Köprü panel bağlanınca Windows'un kayıtlı ağlarını
+`{"t":"wifi","d":[["SSID","parola"],...]}` ile yolluyor, panel yazıyor.
+
+**Liste, emir değil.** Panel 2,4 GHz'de; hangi ağı gerçekten gördüğünü bilen
+tek taraf o. Köprü aday sıralıyor (`bridge/wificreds.py`), panel `WiFiMulti`
+ile seçiyor. Sıralamadaki kilit sezgi: PC `GUNHAN-6G`'deyse panelin istediği
+`GUNHAN-2.4G` — aynı router'ın öbür bandı. Bant ekini atıp taban isimle
+eşleştiriyor; bu olmadan doğru ağ ilk 8'e giremiyordu.
+
+**Parola sadece kablodan geçer.** `push_wifi_candidates()` taşıyıcı `USB`
+değilse hiçbir şey yollamaz: USB aynı odadaki iki makine arasında fiziksel
+tel, LAN üzerindeki düz metin TCP değil. Sonucu açıkça söylemek gerekir —
+WiFi'de çalışan bir panel, sonradan eklenen ağları ancak tekrar kabloya
+takılınca öğrenir. Kablosuz provisioning'i şifreli BLE kanalı karşılayacak.
+
+Parolalar `bridge.log`'a **yazılmaz**; kayda sadece ağ isimleri düşer.
+
+`src/wifi_secrets.h` artık yalnızca isteğe bağlı tohum: dosya varsa ve NVS
+boşsa oradan doldurulur (`__has_include` ile korumalı, dosyasız da derlenir).
+Normal akışta gerekmez.
 
 **Ölçülenler — tahmin etmeye değmez:**
 

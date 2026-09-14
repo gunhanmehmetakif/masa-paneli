@@ -34,6 +34,13 @@
  *                     {"t":"apps","d":["YouTube Music","KodBox Entegrasyon"]}
  *                     {"t":"icon","a":0,"i":0,"n":6,"d":"<base64>"}  menu logo
  *                     {"t":"icon","a":0,"n":0}   -- this app has no logo
+ *                     {"t":"wifi","d":[["SSID","password"],...]}
+ *
+ * The Wi-Fi message is candidates, not an instruction: the panel's radio is
+ * 2.4 GHz only and the desktop may well be on a band the panel cannot see, so
+ * the list is offered and the panel joins whichever one its own scan finds.
+ * Sent over whatever carrier is up, including the cable - which is how a panel
+ * with no network yet gets its first password.
  *   panel  -> bridge  {"c":"out","i":1}    -- switch Windows' playback device
  *                     {"c":"src","i":-1}   -- pin a media session, -1 = follow
  *                     {"c":"app","i":0}    -- start an app from the menu
@@ -132,6 +139,18 @@ typedef void (*AppIconCb)(uint8_t index);
 // `isSource` false = playback devices, true = media sessions.
 typedef void (*DeviceListCb)(const DeviceList &list, bool isSource);
 
+// Wi-Fi networks the desktop knows the password to, offered as candidates.
+// The panel decides which one it can actually reach - see wifi_store.h.
+#define CRED_MAX 8
+
+struct WifiCred
+{
+  const char *ssid;
+  const char *psk;
+};
+
+typedef void (*WifiCredsCb)(const WifiCred *creds, uint8_t count);
+
 // Debug text out, printf-style, with no trailing newline in the format. This
 // is how the whole firmware logs - not Serial.println(), which only reaches
 // anyone while the carrier happens to be a serial port.
@@ -160,6 +179,10 @@ void link_on_devices(DeviceListCb cb);
 void link_on_apps(AppListCb cb);
 
 void link_on_app_icon(AppIconCb cb);
+
+// Fired when the desktop offers Wi-Fi candidates. The pointers are valid only
+// for the duration of the call.
+void link_on_wifi_creds(WifiCredsCb cb);
 
 // ICON_BYTES of pixels for menu entry `index`, or NULL if none arrived.
 const uint8_t *link_app_icon(uint8_t index);

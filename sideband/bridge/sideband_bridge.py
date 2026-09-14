@@ -53,6 +53,7 @@ sys.coinit_flags = 0  # COINIT_MULTITHREADED
 
 import appfocus
 import appicons
+import wificreds
 import link_serial
 from link_proto import PanelProtocol
 from link_serial import SerialTransport
@@ -943,6 +944,34 @@ def claim_single_instance():
 
 
 # ---------------------------------------------------------------- main ------
+def push_wifi_candidates(link):
+    """Offer the panel the networks Windows has saved - over the cable only.
+
+    A Wi-Fi password is worth protecting, and the two carriers protect it very
+    differently. USB is a physical wire between two machines in the same room;
+    plaintext on it is fine. TCP over the LAN is not: every other device on the
+    network could read these. So provisioning happens over the cable, and the
+    encrypted BLE channel is what will cover the case where there is no cable.
+
+    The consequence is worth stating plainly: a panel already running on Wi-Fi
+    does not learn about networks added later until it is plugged in again.
+    """
+    if getattr(link.transport, "name", None) != "USB":
+        return
+    try:
+        found = wificreds.candidates()
+    except Exception as exc:
+        print(f"[wifi] aday listesi alinamadi: {exc}", flush=True)
+        return
+    if not found:
+        return
+    link.send({"t": "wifi", "d": [[ssid, key] for ssid, key in found]})
+    # Names only. The passwords are the point of the message and must not end
+    # up in bridge.log, which is a plain file on disk.
+    print(f"[wifi] {len(found)} aday yollandi: {', '.join(s for s, _ in found)}",
+          flush=True)
+
+
 async def run(transport):
     link = PanelProtocol(transport)
     desktop = Desktop()
@@ -982,6 +1011,7 @@ async def run(transport):
             # link.reopened itself is cleared by the artwork block below.
             icons_pending = True
             lists_at = 0.0
+            push_wifi_candidates(link)
 
         for msg in link.read_commands():
             name = str(msg.get("c", ""))
