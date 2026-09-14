@@ -1,0 +1,14 @@
+# Normalise to LF inside the repository; Windows tools here are fine with it.
+* text=auto eol=lf
+
+# ...except the two that Windows genuinely wants CRLF for.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Never touch these.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.bin binary
+*.zip binary
+*.stl binary
