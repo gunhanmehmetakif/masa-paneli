@@ -9,6 +9,14 @@ bridge/     Python, Windows medya oturumu (SMTC) + pyserial
 reference/  Vendor örnekleri (derlenmiyor, sadece bakmak için)
 ```
 
+**Protokol ile taşıyıcı iki tarafta da ayrıdır.** Firmware'de
+`link_proto.cpp` / `link_serial.cpp`, köprüde `link_proto.py` /
+`link_serial.py` — aynı ayrım, aynı isimler. Protokol katmanı hiçbir portu
+tanımaz; taşıyıcı da gönderdiği baytın anlamını bilmez. Yeni bir taşıyıcı
+(WiFi, BLE) eklemek yalnızca dört şey sağlamak demek: `is_open`,
+`ensure_open`, `read`, `write`. Protokolün ikinci bir kopyası çıkmadığı için
+taşıyıcılar arasında sürüklenme de olamaz.
+
 Kart dokümanları (şema, pin tablosu, kılavuz) `../JC4827W543/` altında —
 oradaki `CLAUDE.md` doğrulanmış pin haritasını içerir.
 
@@ -20,7 +28,9 @@ var olmalıdır (widget'lar kendi rengini değil temanın stilini taşır).
 
 | Dosya | Ne |
 |---|---|
-| `link.h` + `link_serial.cpp` | PC ile tel. Bugün USB CDC, yarın WiFi |
+| `link.h` | PC ile telin arayüzü — UI'ın gördüğü yüz |
+| `link_proto.h/.cpp` | Protokolün kendisi: çerçeveleme, JSON, base64, parça birleştirme. Taşıyıcıyı bilmez |
+| `link_serial.cpp` | USB CDC bayt pompası. WiFi/BLE eklemek buranın bir eşini yazmak demek |
 | `board.h/.cpp` | Ekran, dokunmatik, LVGL kurulumu |
 | `audio.h/.cpp` | Butonların çıkardığı tık |
 | `theme.h/.cpp` | Bütün renkler; açık/koyu, NVS'e yazılır |

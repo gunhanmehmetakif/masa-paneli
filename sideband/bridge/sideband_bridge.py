@@ -7,8 +7,7 @@ the transport commands the panel sends back. Works with anything that registers
 with Windows' SMTC (Spotify, Chrome/YouTube, VLC, Groove, ...) - the same
 sessions the Win+G / media-key overlay controls.
 
-Wire format is newline-delimited JSON over the panel's USB CDC port, matching
-firmware/src/link.h:
+Wire format is newline-delimited JSON, matching firmware/src/link.h:
 
     bridge -> panel   {"t":"np","title":...,"artist":...,"src":...,
                        "playing":bool,"pos":ms,"dur":ms,"has":bool}
@@ -16,6 +15,11 @@ firmware/src/link.h:
 
 Any non-JSON line from the panel is firmware debug output and is echoed to the
 console rather than parsed.
+
+What carries those lines is not this file's business: link_proto.py speaks the
+protocol and link_serial.py moves the bytes over USB CDC. This file is the
+desktop half - media session, audio devices, system stats, app launching - and
+the loop that drives them.
 
 Usage:
     python sideband_bridge.py               # auto-detect the panel
@@ -47,11 +51,11 @@ from datetime import datetime, timedelta, timezone
 # code that actually pulls pycaw in.
 sys.coinit_flags = 0  # COINIT_MULTITHREADED
 
-import serial
-import serial.tools.list_ports
-
 import appfocus
 import appicons
+import link_serial
+from link_proto import PanelProtocol
+from link_serial import SerialTransport
 
 from winrt.windows.devices.enumeration import (
     DeviceInformation,
@@ -64,10 +68,7 @@ from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 )
 
-ESPRESSIF_VID = 0x303A  # ESP32-S3 built-in USB Serial/JTAG
-BAUD = 115200
 POLL_S = 0.4        # how often we sample the desktop and push a frame
-RECONNECT_S = 2.0
 
 # Must match the buffer sizes in firmware/src/link.h, minus the NUL.
 TITLE_MAX = 63
@@ -303,9 +304,6 @@ def clean_source(app_id):
 # Must match ART_SIZE / ART_BYTES in firmware/src/link.h.
 ART_SIZE = 96
 ART_BYTES = ART_SIZE * ART_SIZE * 2
-# 768 raw bytes encode to exactly 1024 base64 characters, which is what the
-# firmware's receive buffer is sized for.
-ART_CHUNK_RAW = 768
 # How long to keep watching the thumbnail after a track change; see run().
 ART_SETTLE_S = 6.0
 
@@ -896,142 +894,6 @@ class Desktop:
         return False
 
 
-# ---------------------------------------------------------------- link ------
-def find_panel_port():
-    """Prefer an Espressif USB Serial/JTAG device; fall back to any USB serial."""
-    ports = list(serial.tools.list_ports.comports())
-    for p in ports:
-        if p.vid == ESPRESSIF_VID:
-            return p.device
-    for p in ports:
-        if p.vid is not None:
-            return p.device
-    return None
-
-
-class PanelLink:
-    """Line-oriented serial link with transparent reconnect."""
-
-    def __init__(self, port):
-        self.port = port
-        self.ser = None
-        self.reopened = False
-        self._rx = bytearray()
-        self._next_try = 0.0
-        self._last_wait = None
-
-    def ensure_open(self):
-        if self.ser is not None:
-            return True
-        if time.monotonic() < self._next_try:
-            return False
-        self._next_try = time.monotonic() + RECONNECT_S
-
-        port = self.port or find_panel_port()
-        if not port:
-            return False
-        try:
-            ser = serial.Serial()
-            ser.port = port
-            ser.baudrate = BAUD
-            ser.timeout = 0
-            # Leave the handshake lines low: on the S3's native USB CDC these
-            # are what esptool wiggles to force download mode.
-            ser.dtr = False
-            ser.rts = False
-            ser.open()
-            self.ser = ser
-            self._rx.clear()
-            self.reopened = True  # a fresh panel has no artwork yet
-            self._last_wait = None
-            print(f"[baglandi] {port}", flush=True)
-            return True
-        except Exception as exc:
-            message = f"[bekleniyor] {port}: {exc}"
-            if message != self._last_wait:
-                self._last_wait = message
-                print(message, flush=True)
-            return False
-
-    def _drop(self, why):
-        if self.ser is not None:
-            try:
-                self.ser.close()
-            except Exception:
-                pass
-        self.ser = None
-        print(f"[koptu] {why}", flush=True)
-
-    def send(self, obj):
-        if self.ser is None:
-            return
-        try:
-            self.ser.write((json.dumps(obj, ensure_ascii=True) + "\n").encode("ascii"))
-        except Exception as exc:
-            self._drop(str(exc))
-
-    async def send_artwork(self, pixels):
-        """Push one cover, split into chunks the panel can buffer. None clears."""
-        if pixels is None:
-            self.send({"t": "art", "n": 0})
-            return
-        chunks = [pixels[i:i + ART_CHUNK_RAW]
-                  for i in range(0, len(pixels), ART_CHUNK_RAW)]
-        for index, chunk in enumerate(chunks):
-            self.send({
-                "t": "art", "i": index, "n": len(chunks),
-                "d": base64.b64encode(chunk).decode("ascii"),
-            })
-            # The panel drains its receive queue from the LVGL loop, roughly
-            # every 5-10 ms. Firing all 14 KB at once would outrun it however
-            # big the queue is, so hand over one chunk per loop turn.
-            await asyncio.sleep(0.012)
-
-    async def send_icon(self, index, pixels):
-        """Push one menu icon. None means this app has no logo to draw."""
-        if pixels is None:
-            self.send({"t": "icon", "a": index, "n": 0})
-            return
-        chunks = [pixels[i:i + ART_CHUNK_RAW]
-                  for i in range(0, len(pixels), ART_CHUNK_RAW)]
-        for chunk_index, chunk in enumerate(chunks):
-            self.send({
-                "t": "icon", "a": index, "i": chunk_index, "n": len(chunks),
-                "d": base64.b64encode(chunk).decode("ascii"),
-            })
-            await asyncio.sleep(0.012)  # same pacing as the cover; see send_artwork
-
-    def read_commands(self):
-        """Return command messages sent by the panel; echo its debug lines."""
-        if self.ser is None:
-            return []
-        try:
-            waiting = self.ser.in_waiting
-            if waiting:
-                self._rx.extend(self.ser.read(waiting))
-        except Exception as exc:
-            self._drop(str(exc))
-            return []
-
-        commands = []
-        while b"\n" in self._rx:
-            raw, _, rest = self._rx.partition(b"\n")
-            self._rx = bytearray(rest)
-            line = raw.decode("utf-8", "replace").strip()
-            if not line:
-                continue
-            if not line.startswith("{"):
-                print(f"  [panel] {line}", flush=True)
-                continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(msg, dict) and "c" in msg:
-                commands.append(msg)
-        return commands
-
-
 # ------------------------------------------------------- service plumbing ---
 LOG_MAX_BYTES = 1_000_000
 MUTEX_NAME = "SidebandBridgeSingleInstance"
@@ -1081,7 +943,7 @@ def claim_single_instance():
 
 # ---------------------------------------------------------------- main ------
 async def run(port):
-    link = PanelLink(port)
+    link = PanelProtocol(SerialTransport(port))
     desktop = Desktop()
     audio = AudioDevices()
     headset = Headset()
@@ -1291,9 +1153,9 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     if args.list:
-        for p in serial.tools.list_ports.comports():
+        for p in link_serial.list_ports():
             vid = f"{p.vid:04X}" if p.vid is not None else "----"
-            mark = "  <-- panel?" if p.vid == ESPRESSIF_VID else ""
+            mark = "  <-- panel?" if p.vid == link_serial.ESPRESSIF_VID else ""
             print(f"{p.device:8}  VID:{vid}  {p.description}{mark}")
         return
 
