@@ -30,6 +30,7 @@
 #include <ESPmDNS.h>
 
 #include "wifi_store.h"
+#include "wifi_prov.h"
 
 #define LINK_TCP_PORT     3141
 #define BEACON_PORT       3142
@@ -150,6 +151,19 @@ void link_begin()
   proto_set_debug_mirror(serial_mirror);
   proto_begin();
 
+  // Decide before touching the radio. Espressif's own flow asks "are we
+  // provisioned?" first and starts either BLE or Wi-Fi, never one then the
+  // other - and the hardware enforces that: bringing the Bluetooth controller
+  // up after the Wi-Fi driver had started aborted inside the coexistence
+  // layer every time. So the empty-store case goes straight to BLE and Wi-Fi
+  // is never started at all.
+  if (wifi_store_count() == 0)
+  {
+    link_log("wifi: kayitli ag yok, BLE provisioning aciliyor");
+    wifi_prov_begin();
+    return;
+  }
+
   wifi_store_on_change(creds_changed);
 
   WiFi.mode(WIFI_STA);
@@ -157,15 +171,6 @@ void link_begin()
   WiFi.setAutoReconnect(true);
 
   const uint8_t count = load_candidates();
-  if (!count)
-  {
-    // Not an error: a panel that has never been told a network waits to be
-    // provisioned. Say so plainly, because "no Wi-Fi" and "wrong password"
-    // look identical from the outside.
-    link_log("wifi: kayitli ag yok, provisioning bekleniyor");
-    s_downSince = millis();
-    return;
-  }
   link_log("wifi: %u aday, baglaniliyor", (unsigned)count);
 
   // Safe to block: the screen does not exist yet.
@@ -175,12 +180,11 @@ void link_begin()
     s_server.begin();
     s_server.setNoDelay(true);  // commands are tiny; Nagle would sit on them
     announce();
+    return;
   }
-  else
-  {
-    s_downSince = millis();
-    link_log("wifi: baglanamadi, arka planda denemeye devam");
-  }
+
+  s_downSince = millis();
+  link_log("wifi: baglanamadi, arka planda denemeye devam");
 }
 
 void link_poll()

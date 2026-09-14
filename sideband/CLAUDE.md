@@ -160,6 +160,52 @@ takılınca öğrenir. Kablosuz provisioning'i şifreli BLE kanalı karşılayac
 
 Parolalar `bridge.log`'a **yazılmaz**; kayda sadece ağ isimleri düşer.
 
+### BLE provisioning (kablosuz yol)
+
+Kayıtlı ağ yoksa panel açılışta BLE provisioning açar: `wifi_prov.cpp`,
+Espressif'in kendi protokolü (`WiFiProv`, Security1 — X25519 + AES-CTR,
+proof-of-possession'lı). Parola havada düz gitmez ve telefon tarafı onların
+yayınladığı uygulama, yani istemci kodu yazmıyoruz. Kimlik MAC'ten türer:
+
+```
+BLE cihaz adı   SIDEBAND-E8A0        (MAC'in son iki baytı)
+pop             16ebe8a0             (MAC'in 3-6. baytları)
+```
+
+`FREE_BTDM` şeması provisioning bitince BT yığınının belleğini geri verir,
+yani sürekli maliyet yok. Bedeli ikinci bir provisioning turunun yeniden
+başlatma istemesi — normalde bir kez yapılan bir iş için doğru takas.
+
+**ÖNEMLİ — WiFi başladıktan sonra BT açılamaz.** İki kez backtrace ile
+ölçüldü:
+
+```
+esp_bt_controller_enable → coex_enable → coex_core_enable → abort()
+```
+
+Yazılım coexistence derlemede açık (`CONFIG_SW_COEXIST_ENABLE 1`) ve ikisi
+birlikte çalışıyor, ama radyo öbür taraf tarama ortasındayken devredilemiyor.
+`WiFi.mode(WIFI_OFF)` ile indirmek de yetmedi. Espressif'in akışı bu yüzden
+**WiFi'a dokunmadan önce** karar verir; `link_begin()` de artık öyle yapıyor:
+depo boşsa doğrudan BLE, doluysa WiFi, arada geçiş yok.
+
+Bunun sonucu: "ağ kayıtlı ama hiçbirine girilemiyor" durumu çalışırken
+çözülemez. **Otomatik yeniden başlatma bilerek yapılmadı** — router beş
+dakika kapansa panel provisioning moduna düşer, router dönünce WiFi hiç
+başlamadığı için bir daha bağlanmaz. Geçici kesinti paneli kalıcı mahsur
+bırakır. Yeniden provisioning açık bir eylem:
+
+```bash
+sideband_bridge.py --forget-wifi    # kabloyla; depoyu siler
+                                    # sonraki açılışta BLE açılır
+```
+
+**Çöken firmware yüklemeyi kilitler.** Kart sürekli yeniden başlarken dahili
+USB Serial/JTAG indirme modunda tutunamıyor, upload `Write timeout` veriyor.
+Çözüm fiziksel: BOOT basılı tut → RESET'e bas bırak → BOOT'u bırak. Sonra
+yükle, ardından **BOOT'a dokunmadan** RESET'e bas — yoksa `boot:0x0
+(DOWNLOAD)` ile indirme modunda açılmaya devam eder.
+
 `src/wifi_secrets.h` artık yalnızca isteğe bağlı tohum: dosya varsa ve NVS
 boşsa oradan doldurulur (`__has_include` ile korumalı, dosyasız da derlenir).
 Normal akışta gerekmez.

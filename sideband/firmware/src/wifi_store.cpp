@@ -21,6 +21,15 @@
 static WifiNet s_nets[WIFI_MAX_NETS];
 static uint8_t s_count = 0;
 static void (*s_changed)() = NULL;
+// Set while a batch is being applied, so a list of eight networks notifies
+// once at the end rather than eight times on the way through.
+static bool s_batching = false;
+
+static void notify()
+{
+  if (s_batching) return;
+  if (s_changed) s_changed();
+}
 
 void wifi_store_on_change(void (*cb)())
 {
@@ -90,6 +99,7 @@ bool wifi_store_add(const char *ssid, const char *psk)
       strncpy(s_nets[i].psk, psk ? psk : "", WIFI_PSK_LEN - 1);
       s_nets[i].psk[WIFI_PSK_LEN - 1] = '\0';
       save();
+      notify();
       return true;
     }
   }
@@ -102,6 +112,7 @@ bool wifi_store_add(const char *ssid, const char *psk)
   s_nets[s_count].psk[WIFI_PSK_LEN - 1] = '\0';
   s_count++;
   save();
+  notify();
   return true;
 }
 
@@ -118,12 +129,14 @@ static void on_creds(const WifiCred *creds, uint8_t count)
 {
   s_count = 0;
   uint8_t taken = 0;
+  s_batching = true;
   for (uint8_t i = 0; i < count; i++)
   {
     if (wifi_store_add(creds[i].ssid, creds[i].psk)) taken++;
   }
+  s_batching = false;
   link_log("wifi: %u ag kaydedildi", taken);
-  if (s_changed) s_changed();
+  notify();
 }
 
 void wifi_store_begin()

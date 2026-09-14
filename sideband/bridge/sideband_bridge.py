@@ -72,6 +72,9 @@ from winrt.windows.media.control import (
 
 POLL_S = 0.4        # how often we sample the desktop and push a frame
 
+# Set from --forget-wifi; see forget_wifi().
+FORGET_WIFI = False
+
 # Must match the buffer sizes in firmware/src/link.h, minus the NUL.
 TITLE_MAX = 63
 ARTIST_MAX = 63
@@ -944,6 +947,26 @@ def claim_single_instance():
 
 
 # ---------------------------------------------------------------- main ------
+def forget_wifi(link):
+    """Wipe the panel's stored networks, so its next boot opens BLE provisioning.
+
+    This is the re-provisioning path, and it is deliberately a thing someone
+    asks for rather than something the panel decides. The panel cannot hand the
+    radio from Wi-Fi to Bluetooth while it is running - the controller aborts in
+    the coexistence layer - so "give up on Wi-Fi and advertise" can only ever
+    mean "reboot into provisioning". Wiring that to a timeout would strand the
+    panel the first time a router went down for five minutes: it would come up
+    advertising, never start Wi-Fi again, and sit there after the router came
+    back. So the trigger is a person, over the cable.
+    """
+    if getattr(link.transport, "name", None) != "USB":
+        print("[wifi] --forget-wifi yalnizca USB uzerinden calisir", flush=True)
+        return
+    link.send({"t": "wifi", "d": []})
+    print("[wifi] panelin kayitli aglari silindi; yeniden baslatinca "
+          "BLE provisioning acilir", flush=True)
+
+
 def push_wifi_candidates(link):
     """Offer the panel the networks Windows has saved - over the cable only.
 
@@ -1011,7 +1034,10 @@ async def run(transport):
             # link.reopened itself is cleared by the artwork block below.
             icons_pending = True
             lists_at = 0.0
-            push_wifi_candidates(link)
+            if FORGET_WIFI:
+                forget_wifi(link)
+            else:
+                push_wifi_candidates(link)
 
         for msg in link.read_commands():
             name = str(msg.get("c", ""))
@@ -1176,11 +1202,17 @@ def main():
     ap.add_argument("--port", help="Panel serial port, e.g. COM11 (default: auto-detect)")
     ap.add_argument("--list", action="store_true", help="List serial ports and exit")
     ap.add_argument("--log", help="Append output to this file instead of the console")
+    ap.add_argument("--forget-wifi", action="store_true",
+                    help="Wipe the networks stored on the panel, so its next "
+                         "boot opens BLE provisioning. Needs the USB cable.")
     ap.add_argument("--wifi", nargs="?", const=True, metavar="HOST:PORT",
                     help="Reach the panel over Wi-Fi instead of USB. Bare, it "
                          "discovers the panel; given HOST:PORT it dials that "
                          "and skips discovery.")
     args = ap.parse_args()
+
+    global FORGET_WIFI
+    FORGET_WIFI = args.forget_wifi
 
     if args.log:
         start_logging(args.log)
