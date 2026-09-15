@@ -22,7 +22,7 @@ desktop half - media session, audio devices, system stats, app launching - and
 the loop that drives them.
 
 Usage:
-    python sideband_bridge.py               # auto-detect the panel
+    python sideband_bridge.py               # Wi-Fi if reachable, else the cable
     python sideband_bridge.py --port COM11
     python sideband_bridge.py --list        # show candidate ports and exit
     pythonw sideband_bridge.py --log bridge.log     # windowless, for autostart
@@ -58,6 +58,7 @@ import link_serial
 from link_proto import PanelProtocol
 from link_serial import SerialTransport
 from link_tcp import TcpTransport
+from link_mux import AutoTransport
 
 from winrt.windows.devices.enumeration import (
     DeviceInformation,
@@ -1199,16 +1200,17 @@ async def run(transport):
 
 def main():
     ap = argparse.ArgumentParser(description="Sideband desktop bridge")
-    ap.add_argument("--port", help="Panel serial port, e.g. COM11 (default: auto-detect)")
+    ap.add_argument("--port", help="Pin the panel to this serial port, e.g. COM11. "
+                                   "Without it, and without --wifi, the bridge uses "
+                                   "whichever carrier can reach the panel.")
     ap.add_argument("--list", action="store_true", help="List serial ports and exit")
     ap.add_argument("--log", help="Append output to this file instead of the console")
     ap.add_argument("--forget-wifi", action="store_true",
                     help="Wipe the networks stored on the panel, so its next "
                          "boot opens BLE provisioning. Needs the USB cable.")
     ap.add_argument("--wifi", nargs="?", const=True, metavar="HOST:PORT",
-                    help="Reach the panel over Wi-Fi instead of USB. Bare, it "
-                         "discovers the panel; given HOST:PORT it dials that "
-                         "and skips discovery.")
+                    help="Pin the panel to Wi-Fi. Bare, it discovers the panel; "
+                         "given HOST:PORT it dials that and skips discovery.")
     args = ap.parse_args()
 
     global FORGET_WIFI
@@ -1231,9 +1233,14 @@ def main():
         return
 
     def make_transport():
+        # Pinning a carrier is for debugging one of them. The default is
+        # to use whichever can reach the panel, which is what makes the
+        # panel's own 'plug in the cable' message mean anything.
         if args.wifi:
             return TcpTransport(None if args.wifi is True else args.wifi)
-        return SerialTransport(args.port)
+        if args.port:
+            return SerialTransport(args.port)
+        return AutoTransport(TcpTransport(), SerialTransport())
 
     # Started at logon, this process has to outlive its own bugs: log the fault
     # and come back rather than leaving the panel dark until someone notices.

@@ -28,4 +28,6 @@ NS4168 I2S ses.
   COM apartmanı. Şema ve seri kayıt kesin kaynak; kod yorumu değil.
 - Bir düzeltmeyi bitti saymadan önce derle, yükle ve kaydından doğrula.
 - Kullanıcı Türkçe yazıyor; yanıtlar Türkçe, kod ve kod yorumları İngilizce.
-- Hiçbir klasör henüz git'te değil.
+- Çalışma alanının tamamı tek git deposunda: `github.com/gunhanmehmetakif/JC4827W543`
+  (private). Build çıktısı, vendor demo ağacı, kayıtlar ve WiFi parolaları
+  `.gitignore`'da — sebepleriyle birlikte orada yazılı.

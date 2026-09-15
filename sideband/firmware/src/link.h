@@ -190,6 +190,12 @@ const uint8_t *link_app_icon(uint8_t index);
 // True while the bridge is alive - i.e. a frame arrived recently.
 bool link_connected();
 
+// True when the panel is not on a network and cannot get onto one by itself:
+// nothing stored, or nothing reachable. The cable is the answer, so the UI
+// says so rather than leaving a panel that is waiting to be told something
+// looking like a panel that is broken.
+bool link_needs_network();
+
 void link_send(LinkCmd cmd);
 
 // Jump playback to an absolute offset within the track.

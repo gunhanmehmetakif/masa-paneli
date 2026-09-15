@@ -13,9 +13,12 @@ reference/  Vendor örnekleri (derlenmiyor, sadece bakmak için)
 `link_proto.cpp` / `link_serial.cpp`, köprüde `link_proto.py` /
 `link_serial.py` — aynı ayrım, aynı isimler. Protokol katmanı hiçbir portu
 tanımaz; taşıyıcı da gönderdiği baytın anlamını bilmez. Yeni bir taşıyıcı
-(WiFi, BLE) eklemek yalnızca dört şey sağlamak demek: `is_open`,
-`ensure_open`, `read`, `write`. Protokolün ikinci bir kopyası çıkmadığı için
-taşıyıcılar arasında sürüklenme de olamaz.
+eklemek yalnızca dört şey sağlamak demek: `is_open`, `ensure_open`, `read`,
+`write`. Protokolün ikinci bir kopyası çıkmadığı için taşıyıcılar arasında
+sürüklenme de olamaz.
+
+İki taşıyıcı (USB + WiFi) aynı firmware'de yaşar ve `link_mux.cpp` hangisinin
+konuştuğuna karar verir. Köprüde aynısı: `link_mux.py`.
 
 Kart dokümanları (şema, pin tablosu, kılavuz) `../JC4827W543/` altında —
 oradaki `CLAUDE.md` doğrulanmış pin haritasını içerir.
@@ -30,7 +33,11 @@ var olmalıdır (widget'lar kendi rengini değil temanın stilini taşır).
 |---|---|
 | `link.h` | PC ile telin arayüzü — UI'ın gördüğü yüz |
 | `link_proto.h/.cpp` | Protokolün kendisi: çerçeveleme, JSON, base64, parça birleştirme. Taşıyıcıyı bilmez |
-| `link_serial.cpp` | USB CDC bayt pompası. WiFi/BLE eklemek buranın bir eşini yazmak demek |
+| `link_carrier.h` | Bir taşıyıcının muxer'a sunduğu sözleşme |
+| `link_serial.cpp` | USB CDC bayt pompası. Her zaman ayakta |
+| `link_wifi.cpp` | WiFi bayt pompası: TCP sunucu + mDNS + UDP beacon |
+| `link_mux.cpp` | Hangi taşıyıcının konuştuğuna karar verir. `link_begin/poll` burada |
+| `wifi_store.h/.cpp` | Panelin girebileceği ağlar, NVS'te. En fazla 8 |
 | `board.h/.cpp` | Ekran, dokunmatik, LVGL kurulumu |
 | `audio.h/.cpp` | Butonların çıkardığı tık |
 | `theme.h/.cpp` | Bütün renkler; açık/koyu, NVS'e yazılır |
@@ -134,11 +141,44 @@ Adres keşfi üç katman: diskte hatırlanan son adres → mDNS (`_sideband._tcp
 sn'de bir yolladığı UDP işaret paketi. Sonuncusu yedek değil sigorta:
 multicast misafir ağlarında ve bazı mesh'lerde sessizce düşer.
 
+**Tek firmware, iki taşıyıcı, seçim yok.** `link_mux.cpp` (ve aynası
+`bridge/link_mux.py`) karar veriyor: WiFi üzerinde bağlı bir köprü varsa WiFi,
+yoksa kablo. Ayrı bir WiFi sürümü yüklenmiyor, köprüye bayrak verilmiyor.
+
+Panelin yaşadığı hikâye:
+
+1. Açılış — en son bilinen ağlara bağlanmayı dene.
+2. Girdiyse: köprü onu WiFi'de bulur, kablo sadece güç veriyor.
+3. Giremediyse: ekranda **"Ag yok - USB kablosunu tak"**. Köprü USB'de gelir,
+   PC'nin bildiği ağları yollar, panel birine girer.
+4. Bundan sonra 1. adım tutar, kabloya bir daha gerek kalmaz.
+
+Muxer her turda **tek** taşıyıcıdan okur. İki bayt akışını aynı satır
+ayrıştırıcısına vermek, ikisinde de köprü olduğu an satırları iç içe geçirir
+ve hata bozuk JSON gibi görünür — tasarım hatası gibi değil.
+
+Bayraklar yalnızca hata ayıklama için:
+
 ```bash
-cd firmware && pio run -e JC4827W543_wifi -t upload   # WiFi sürümü
-bridge/... sideband_bridge.py --wifi                   # köprü WiFi ile
-bridge/... sideband_bridge.py --wifi 192.168.1.11      # keşfi atla, sabit adres
+sideband_bridge.py                      # WiFi ulaşılırsa WiFi, yoksa kablo
+sideband_bridge.py --wifi               # WiFi'a sabitle
+sideband_bridge.py --wifi 192.168.1.11  # keşfi atla, sabit adres
+sideband_bridge.py --port COM11         # kabloya sabitle
 ```
+
+**Router istemci yalıtımı TCP'yi öldürür, panel suçlu değildir.** Ölçüldü:
+PC gateway'e ping ve TCP yapabiliyordu, LAN'daki hiçbir istemciye
+yapamıyordu — panele de, başka bir cihaza da. Panelin UDP beacon'ı bu sırada
+gelmeye devam ediyordu, çünkü yalıtım genelde broadcast'i geçirir. Teşhis
+budur:
+
+```powershell
+Test-Connection 192.168.1.1   # gateway cevap veriyor
+Test-Connection <baska-istemci>   # cevap yok  -> istemci yalıtımı
+```
+
+Router'da "AP Isolation" / "Client Isolation" / misafir ağı ayarına bak.
+Köprü bu durumda kendiliğinden kabloya düşer; `AutoTransport` bunun için var.
 
 ## Provisioning
 
@@ -159,73 +199,6 @@ WiFi'de çalışan bir panel, sonradan eklenen ağları ancak tekrar kabloya
 takılınca öğrenir. Kablosuz provisioning'i şifreli BLE kanalı karşılayacak.
 
 Parolalar `bridge.log`'a **yazılmaz**; kayda sadece ağ isimleri düşer.
-
-### BLE provisioning (kablosuz yol)
-
-Kayıtlı ağ yoksa panel açılışta BLE provisioning açar: `wifi_prov.cpp`,
-Espressif'in kendi protokolü (`WiFiProv`, Security1 — X25519 + AES-CTR,
-proof-of-possession'lı). Parola havada düz gitmez ve telefon tarafı onların
-yayınladığı uygulama, yani istemci kodu yazmıyoruz. Kimlik MAC'ten türer:
-
-```
-BLE cihaz adı   SIDEBAND-E8A0        (MAC'in son iki baytı)
-pop             16ebe8a0             (MAC'in 3-6. baytları)
-```
-
-`FREE_BTDM` şeması provisioning bitince BT yığınının belleğini geri verir,
-yani sürekli maliyet yok. Bedeli ikinci bir provisioning turunun yeniden
-başlatma istemesi — normalde bir kez yapılan bir iş için doğru takas.
-
-**ÖNEMLİ — WiFi başladıktan sonra BT açılamaz.** İki kez backtrace ile
-ölçüldü:
-
-```
-esp_bt_controller_enable → coex_enable → coex_core_enable → abort()
-```
-
-Yazılım coexistence derlemede açık (`CONFIG_SW_COEXIST_ENABLE 1`) ve ikisi
-birlikte çalışıyor, ama radyo öbür taraf tarama ortasındayken devredilemiyor.
-`WiFi.mode(WIFI_OFF)` ile indirmek de yetmedi. Espressif'in akışı bu yüzden
-**WiFi'a dokunmadan önce** karar verir; `link_begin()` de artık öyle yapıyor:
-depo boşsa doğrudan BLE, doluysa WiFi, arada geçiş yok.
-
-Bunun sonucu: "ağ kayıtlı ama hiçbirine girilemiyor" durumu çalışırken
-çözülemez. **Otomatik yeniden başlatma bilerek yapılmadı** — router beş
-dakika kapansa panel provisioning moduna düşer, router dönünce WiFi hiç
-başlamadığı için bir daha bağlanmaz. Geçici kesinti paneli kalıcı mahsur
-bırakır. Yeniden provisioning açık bir eylem:
-
-```bash
-sideband_bridge.py --forget-wifi    # kabloyla; depoyu siler
-                                    # sonraki açılışta BLE açılır
-```
-
-**Çöken firmware yüklemeyi kilitler.** Kart sürekli yeniden başlarken dahili
-USB Serial/JTAG indirme modunda tutunamıyor, upload `Write timeout` veriyor.
-Çözüm fiziksel: BOOT basılı tut → RESET'e bas bırak → BOOT'u bırak. Sonra
-yükle, ardından **BOOT'a dokunmadan** RESET'e bas — yoksa `boot:0x0
-(DOWNLOAD)` ile indirme modunda açılmaya devam eder.
-
-`src/wifi_secrets.h` artık yalnızca isteğe bağlı tohum: dosya varsa ve NVS
-boşsa oradan doldurulur (`__has_include` ile korumalı, dosyasız da derlenir).
-Normal akışta gerekmez.
-
-**Ölçülenler — tahmin etmeye değmez:**
-
-- **Panel senin bağlı olduğun ağa giremeyebilir.** ESP32-S3 sadece 2,4 GHz.
-  Bu evde router bantları ayrı SSID yayınlıyor (`GUNHAN-6G` / `GUNHAN-2.4G`) ve
-  PC 6 GHz'de duruyor. "PC'nin ağını panele yolla" mantığı bu yüzden yanlış;
-  doğrusu birden çok aday yollayıp `WiFiMulti`'ye seçtirmek — panelin telsizi
-  neyi gördüğünü bilen tek taraf.
-- Router bantları tek LAN'a köprülüyor: panel `192.168.1.11`, PC
-  `192.168.1.6`, ping 3-12 ms. Bantlar arası sorun yok.
-- **WPA3-Personal çalışıyor.** Arduino core 2.0.17 ile `GUNHAN-2.4G`'ye
-  sorunsuz bağlandı.
-- `netsh wlan show profile name="X" key=clear` parolayı **yönetici hakkı
-  olmadan** veriyor. Ama `netsh wlan show interfaces` ve ağ taraması Konum
-  izni + yükseltme istiyor; bağlı ağın adını `Get-NetConnectionProfile`'dan
-  al. O da aynı isimli profiller varsa sona " 2", " 4" ekliyor, temizlemek
-  gerek.
 
 ## Komutlar
 
@@ -340,4 +313,6 @@ Serial/JTAG'i (IO19/20), CH340 değil. Bu flag olmadan `Serial` UART0'a
 - Kaydırıcılarda `LV_EVENT_RELEASED` yanında `LV_EVENT_PRESS_LOST` de
   dinlenmeli; LVGL basışı iptal ettiğinde RELEASED göndermez ve sürükleme
   bayrağı kalıcı takılı kalır.
-- Proje henüz git'te değil.
+- Proje git'te: `github.com/gunhanmehmetakif/JC4827W543` (private). Bir
+  düzeltmeyi yüklemeden önce commit'le; çöken firmware yüklemeyi kilitler ve
+  geri dönecek bir yer olması gerekir.

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * link_wifi.cpp - Wi-Fi carrier for the desktop link.
+ * link_wifi.cpp - Wi-Fi carrier.
  *
  * The panel is the TCP *server* and the bridge connects to it. That is the
  * opposite of what you would expect from a panel, and it is deliberate:
@@ -17,20 +17,18 @@
  * disappears on guest networks, phone hotspots and some mesh routers, and a
  * panel that cannot be found looks exactly like a panel that is broken.
  *
- * Logging still works with no bridge attached: this carrier registers Serial
- * as link_log()'s debug mirror, so the panel says what it is doing over the
- * cable that powers it anyway. That matters most exactly when the network is
- * the thing that is broken, which is when the TCP path cannot report it.
+ * When there is no network to join this carrier simply stays down and says so
+ * through wifi_carrier_needs_network(). The cable is the answer to that, and
+ * the cable is already there - it is what powers the board.
  ******************************************************************************/
-#include "link_proto.h"
+#include "link_carrier.h"
+#include "link.h"
+#include "wifi_store.h"
 
 #include <WiFi.h>
 #include <WiFiMulti.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
-
-#include "wifi_store.h"
-#include "wifi_prov.h"
 
 #define LINK_TCP_PORT     3141
 #define BEACON_PORT       3142
@@ -55,19 +53,7 @@ static uint32_t s_lastBeacon = 0;
 static uint32_t s_downSince = 0;
 static bool     s_wasUp = false;
 static bool     s_hadClient = false;
-
-static void wifi_write_line(const char *line)
-{
-  if (!s_client || !s_client.connected()) return;
-  s_client.print(line);
-  s_client.print('\n');
-}
-
-static void serial_mirror(const char *line)
-{
-  Serial.print(line);
-  Serial.print('\n');
-}
+static bool     s_started = false;   // any network stored at all
 
 static void announce()
 {
@@ -113,8 +99,7 @@ static bool join(uint32_t timeoutMs)
   return s_multi.run(timeoutMs) == WL_CONNECTED;
 }
 
-// Hand the stored list to WiFiMulti. Returns how many it took; zero means the
-// panel has never been provisioned and there is nothing to try.
+// Hand the stored list to WiFiMulti. Returns how many it took.
 static uint8_t load_candidates()
 {
   const uint8_t count = wifi_store_count();
@@ -126,8 +111,8 @@ static uint8_t load_candidates()
   return count;
 }
 
-// Credentials can arrive while the panel is running - over the cable, or from
-// a bridge already talking to it. Take them without a reboot.
+// Credentials arriving over the cable are the whole point of the cable. Take
+// them without a reboot.
 //
 // Joining here would be wrong even though it is tempting: this runs from a
 // protocol callback, which runs from loop(), and a scan-and-join blocks for
@@ -137,40 +122,37 @@ static uint8_t load_candidates()
 static void creds_changed()
 {
   if (!load_candidates()) return;
+
+  if (!s_started)
+  {
+    // First network this panel has ever been given: the radio was never
+    // started, so start it now.
+    s_started = true;
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(true);
+  }
   if (WiFi.status() == WL_CONNECTED) return;
   s_downSince = millis() - RESCAN_AFTER_MS - 1;
 }
 
-void link_begin()
+bool wifi_carrier_begin()
 {
-  Serial.setRxBufferSize(8192);
-  Serial.begin(115200);
-
-  proto_set_writer(wifi_write_line);
-  // Logs go to the bridge when one is attached and to Serial always.
-  proto_set_debug_mirror(serial_mirror);
-  proto_begin();
-
-  // Decide before touching the radio. Espressif's own flow asks "are we
-  // provisioned?" first and starts either BLE or Wi-Fi, never one then the
-  // other - and the hardware enforces that: bringing the Bluetooth controller
-  // up after the Wi-Fi driver had started aborted inside the coexistence
-  // layer every time. So the empty-store case goes straight to BLE and Wi-Fi
-  // is never started at all.
-  if (wifi_store_count() == 0)
-  {
-    link_log("wifi: kayitli ag yok, BLE provisioning aciliyor");
-    wifi_prov_begin();
-    return;
-  }
-
   wifi_store_on_change(creds_changed);
 
+  const uint8_t count = load_candidates();
+  if (!count)
+  {
+    // Nothing stored. Leave the radio alone entirely and wait for the cable.
+    link_log("wifi: kayitli ag yok - USB'den ag bilgisi bekleniyor");
+    return false;
+  }
+
+  s_started = true;
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);        // latency over the milliamps; the panel is mains-fed
   WiFi.setAutoReconnect(true);
 
-  const uint8_t count = load_candidates();
   link_log("wifi: %u aday, baglaniliyor", (unsigned)count);
 
   // Safe to block: the screen does not exist yet.
@@ -180,15 +162,18 @@ void link_begin()
     s_server.begin();
     s_server.setNoDelay(true);  // commands are tiny; Nagle would sit on them
     announce();
-    return;
+    return true;
   }
 
   s_downSince = millis();
   link_log("wifi: baglanamadi, arka planda denemeye devam");
+  return false;
 }
 
-void link_poll()
+void wifi_carrier_poll()
 {
+  if (!s_started) return;
+
   const bool up = (WiFi.status() == WL_CONNECTED);
 
   if (up != s_wasUp)
@@ -241,16 +226,32 @@ void link_poll()
     }
   }
 
-  if (s_client && s_client.connected())
-  {
-    uint8_t buf[256];
-    while (int avail = s_client.available())
-    {
-      int n = s_client.read(buf, avail > (int)sizeof(buf) ? (int)sizeof(buf) : avail);
-      if (n <= 0) break;
-      proto_feed(buf, (size_t)n);
-    }
-  }
-
   beacon();
+}
+
+bool wifi_carrier_has_peer()
+{
+  return s_started && s_client && s_client.connected();
+}
+
+bool wifi_carrier_needs_network()
+{
+  return !s_started || WiFi.status() != WL_CONNECTED;
+}
+
+size_t wifi_carrier_read(uint8_t *buf, size_t cap)
+{
+  if (!wifi_carrier_has_peer()) return 0;
+  int avail = s_client.available();
+  if (avail <= 0) return 0;
+  if ((size_t)avail > cap) avail = (int)cap;
+  int n = s_client.read(buf, (size_t)avail);
+  return n > 0 ? (size_t)n : 0;
+}
+
+void wifi_carrier_write(const char *line)
+{
+  if (!wifi_carrier_has_peer()) return;
+  s_client.print(line);
+  s_client.print('\n');
 }

@@ -90,7 +90,11 @@ static void sync_track_text()
 
   if (!state_link_up())
   {
-    title = "Kopru calismiyor";
+    // Two different problems that look identical from the sofa. With no
+    // network the panel cannot be reached at all and the fix is the cable;
+    // with a network it is reachable and the bridge is simply not running.
+    title = link_needs_network() ? "Ag yok - USB kablosunu tak"
+                                 : "Kopru calismiyor";
   }
   else if (!np.hasSession)
   {
