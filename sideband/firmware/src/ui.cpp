@@ -2,6 +2,7 @@
 #include "ui_internal.h"
 #include "state.h"
 #include "audio.h"
+#include "battery.h"
 #include <Arduino.h>
 #include <stdio.h>
 
@@ -18,6 +19,7 @@ static lv_obj_t *s_mini_group;    // transport + time, shown away from the playe
 static lv_obj_t *s_mini_play_icon;
 static lv_obj_t *s_mini_time;
 static lv_obj_t *s_head_bar;      // playback position, drawn into the hairline
+static lv_obj_t *s_batt_label;    // the panel's own pack, not the headset's
 static lv_obj_t *s_clock_label;
 static lv_obj_t *s_header;
 static lv_obj_t *s_theme_btn;
@@ -122,6 +124,48 @@ static void cb_mini_prev(lv_event_t *e) { ui_cmd_prev(); }
 static void cb_mini_next(lv_event_t *e) { ui_cmd_next(); }
 static void cb_mini_toggle(lv_event_t *e) { ui_cmd_toggle(); }
 
+// The panel's own pack. Deliberately unlike SysInfo::battery, which is the
+// desktop's headset and lives on the system page - this one is about whether
+// the panel in your hand is about to go dark.
+//
+// No percentage while the cable is in. Charge current lifts the cell about
+// 190 mV through its own resistance, and the panel's load leaves the pack at
+// the same moment, so the discharge curve reads the result far too high - the
+// same pack showed 4% on battery and 30% a second after plugging in. A number
+// that jumps 26 points on a cable is worse than no number, so charging says
+// only what the voltage can actually support: that it is charging, and once
+// the charger reaches its CV point, that it is done.
+static void sync_battery()
+{
+  int8_t pct = battery_percent();
+  if (pct < 0)
+  {
+    lv_label_set_text(s_batt_label, "");
+    return;
+  }
+
+  if (battery_charging())
+  {
+    lv_label_set_text_fmt(s_batt_label, "%s %s", LV_SYMBOL_CHARGE,
+                          battery_full() ? "DOLU" : "SARJDA");
+    lv_obj_set_style_text_color(s_batt_label, lv_color_hex(theme().accent), 0);
+    return;
+  }
+
+  const char *sym = pct >= 80 ? LV_SYMBOL_BATTERY_FULL
+                    : pct >= 55 ? LV_SYMBOL_BATTERY_3
+                    : pct >= 30 ? LV_SYMBOL_BATTERY_2
+                    : pct >= 15 ? LV_SYMBOL_BATTERY_1
+                                : LV_SYMBOL_BATTERY_EMPTY;
+
+  lv_label_set_text_fmt(s_batt_label, "%s %d%%", sym, pct);
+
+  // Below 15% the cell has about an hour left and then falls off a cliff -
+  // 360 mV in the last stretch, measured. That is worth a colour.
+  lv_obj_set_style_text_color(s_batt_label,
+                              lv_color_hex(pct < 15 ? theme().warn : theme().textDim), 0);
+}
+
 static void sync_clock()
 {
   lv_label_set_text(s_clock_label,
@@ -197,6 +241,12 @@ static void build_header(lv_obj_t *scr)
   lv_obj_t *spacer = ui_box(header);
   lv_obj_set_height(spacer, 1);
   lv_obj_set_flex_grow(spacer, 1);
+
+  // Left of the clock on purpose. The right of the bar has 7 px of slack once
+  // the theme and menu buttons are placed - log_layout() measures it - while
+  // the spacer here is 251 px wide even with the transport showing. Putting
+  // the badge in the spacer costs the right edge nothing.
+  s_batt_label = ui_label(header, "", &lv_font_montserrat_14, &st_text_dim);
 
   s_clock_label = ui_label(header, "--:--", &lv_font_montserrat_16, &st_text_dim);
 
@@ -336,11 +386,17 @@ static void log_layout()
   lv_obj_update_layout(s_header);
 
   lv_coord_t mini_right = lv_obj_get_x(s_mini_group) + lv_obj_get_width(s_mini_group);
+  lv_coord_t batt_left = lv_obj_get_x(s_batt_label);
   lv_coord_t clock_left = lv_obj_get_x(s_clock_label);
   lv_coord_t edge = lv_obj_get_x(s_menu_btn) + lv_obj_get_width(s_menu_btn);
-  link_log("ui: ust cubuk kumanda %d px, saat %d px, sag kenar %d/%d px%s",
-                (int)mini_right, (int)clock_left, (int)edge, UI_W - UI_PAD_X,
-                edge > UI_W - UI_PAD_X ? "  TASIYOR" : "");
+
+  // The battery badge grows and shrinks with the digits it holds, so the gap
+  // it leaves the transport is worth printing: it is the one that closes first.
+  link_log("ui: ust cubuk kumanda %d px, batarya %d px, saat %d px, sag kenar %d/%d px%s%s",
+                (int)mini_right, (int)batt_left, (int)clock_left,
+                (int)edge, UI_W - UI_PAD_X,
+                edge > UI_W - UI_PAD_X ? "  TASIYOR" : "",
+                batt_left < mini_right ? "  BATARYA KUMANDAYA GIRDI" : "");
 
   lv_obj_add_flag(s_mini_group, LV_OBJ_FLAG_HIDDEN);
   lv_obj_clear_flag(s_status_group, LV_OBJ_FLAG_HIDDEN);
@@ -379,9 +435,11 @@ void ui_build()
   state_observe(ST_SYSTEM, sync_clock);
   theme_on_change(sync_status);
   theme_on_change(sync_theme_btn);
+  theme_on_change(sync_battery);
 
   sync_status();
   sync_theme_btn();
+  sync_battery();
   log_layout();
 
   link_log("tema: %s (kayitli)", theme_mode() == THEME_DARK ? "koyu" : "acik");
@@ -403,6 +461,11 @@ void ui_tick()
   was_up = up;
 
   ui_player_tick();
+
+  // Nothing pushes the pack's charge at us - there is no frame to observe and
+  // no interrupt - so the badge is repainted on the same tick as everything
+  // else. battery_poll() only samples once a second underneath this.
+  sync_battery();
 
   // The header's clock of its own: the position it shows has to run between
   // frames just like the player page's bar does.

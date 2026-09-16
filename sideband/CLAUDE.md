@@ -40,6 +40,8 @@ var olmalıdır (widget'lar kendi rengini değil temanın stilini taşır).
 | `wifi_store.h/.cpp` | Panelin girebileceği ağlar, NVS'te. En fazla 8 |
 | `board.h/.cpp` | Ekran, dokunmatik, LVGL kurulumu |
 | `audio.h/.cpp` | Butonların çıkardığı tık |
+| `battery.h/.cpp` | Panelin kendi pili: IO5, ölçülmüş eğri, üst çubuktaki rozet |
+| `battery_lab.cpp` | Ayrı env — pili ölçen tezgâh. Ürün derlemesine girmez |
 | `theme.h/.cpp` | Bütün renkler; açık/koyu, NVS'e yazılır |
 | `state.h/.cpp` | PC'nin durumu, view'ların okuduğu model |
 | `ui*.cpp` | Ekran: üst çubuk + üç sayfa + uygulama menüsü |
@@ -128,6 +130,38 @@ widget ağacında gezinmek yok.
 Seçim durumları da stille anlatılır: `LV_STATE_CHECKED` dolgu (ne çalıyor),
 `LV_STATE_USER_1` çerçeve (kullanıcı neyi sabitledi). İkisi de temayı
 kendiliğinden izler, elle boyanmaz.
+
+## Batarya
+
+Panelin kendi pili `battery.h` arkasında. `SysInfo.battery` ile karıştırma —
+o, PC'nin bildirdiği **Bluetooth kulaklık** şarjı ve sistem sayfasında duruyor.
+
+**Buradaki hiçbir sabit şemadan gelmiyor, hepsi ölçüldü.** Şema bölücüyü
+33K/100K (katsayı 1.33) çiziyor; gerçekte dizili olan ~160K/220K, yani
+**katsayı 1.721**. Ayrıntılı liste `../JC4827W543/CLAUDE.md`'de.
+
+Yüzde bir formülden değil, **ölçülmüş deşarj eğrisinden** geliyor
+(`measurements/run2-discharge.csv`): dolu pilden koruma kesimine 8 sa 53 dk,
+ekran sürekli açık. Tablo gerilime değil **kalan süreye** göre kurulu — %50,
+"yarı gerilim" değil "yarı süre" demek; kullanıcının umursadığı da bu.
+
+Üç şey bilinmeden bu koda dokunma:
+
+- **Katsayı bu karta özel.** Çipte fabrika ADC kalibrasyonu yok
+  (`esp_adc_cal_characterize()` "DEFAULT VREF" dönüyor). Multimetre bütün
+  zinciri uçtan uca kalibre ettiği için sapma kapanıyor, ama sadece bu ünitede.
+- **Şarj durumu sensörden gelmiyor, çıkarsanıyor.** Yonganın statü bacağı
+  ESP32'ye bağlı değil. Üç ipucu: 4,13 V üstü, USB host'un CDC'yi açık tutması,
+  ve 10 dakikalık yükseliş eğilimi. Pencere neden 10 dakika: gerilim daha hızlı
+  hareket etmiyor — 3,5 V'ta şarj 3 dakikada ~7 mV yükseliyor, deşarj düz
+  bölgede ~4 mV düşüyor. İlk denemedeki 3 dakika / 14 mV ikisini de göremedi.
+- **Şarjdayken yüzde iyimser okur.** Şarj akımı hücreyi iç direnci üzerinden
+  yukarı itiyor, deşarj eğrisi ise o gerilimi daha dolu sayıyor. Rozet bu
+  yüzden şimşek gösteriyor: sayıyı gizlemek yerine "bu sayı iyimser" demek.
+
+Ölçüm tezgâhı ayrı bir env'de (`pio run -e battery_lab -t upload`): ekranda
+adım adım sihirbaz, kayıt NVS'te, USB'ye takınca CSV seri porttan akıyor.
+Kablo çekilince panel resetlendiği için kayıt kaldığı yerden devam eder.
 
 ## WiFi taşıyıcısı
 
@@ -297,6 +331,14 @@ onlarca MB tutar, çözüm o değil.
 Serial/JTAG'i (IO19/20), CH340 değil. Bu flag olmadan `Serial` UART0'a
 (IO43/44) gider; o pinler hiçbir yere bağlı değil, ne log görürsün ne köprü
 çalışır. Semptom: ROM bootloader mesajları gelir, uygulama çıktısı hiç gelmez.
+
+**Amfi, boştaki I2S pinlerini duyulur biçimde yükseltir.** NS4168'in enable
+pini yok. Ekranı kullanıp `audio.cpp`'yi dışarıda bırakan bir test derlemesi
+IO2/41/42'yi boşta bırakırsa, amfi o pinlerin QSPI ekran hatlarından kaptığı
+gürültüyü hoparlöre basar — sürekli bir cızırtı duyulur. Dahası ölçümü de
+bozar: cızırdayan amfi besleme düğümünü yüzlerce milivolt aşağı çekiyor ve
+batarya kalibrasyonu ilk denemede bu yüzden yanlış çıktı. Sesi kullanmayan
+her derleme o üç pini `OUTPUT` + `LOW` sürmeli.
 
 **Ses arayüzü kilitler.** I2S'e blocking yazmak ton + sessizlik temizliğiyle
 ~175 ms sürer. LVGL callback'i içinde çalarsan her dokunuşta ekran donar. Ton
