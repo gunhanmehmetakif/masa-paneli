@@ -132,9 +132,10 @@ static void cb_mini_toggle(lv_event_t *e) { ui_cmd_toggle(); }
 // 190 mV through its own resistance, and the panel's load leaves the pack at
 // the same moment, so the discharge curve reads the result far too high - the
 // same pack showed 4% on battery and 30% a second after plugging in. A number
-// that jumps 26 points on a cable is worse than no number, so charging says
-// only what the voltage can actually support: that it is charging, and once
-// the charger reaches its CV point, that it is done.
+// that jumps 26 points on a cable is worse than no number, so charging shows
+// a filling-battery animation instead - it says "charging" without claiming a
+// level the voltage can't back up. Once the charger reaches its CV point the
+// animation stops on a static "DOLU": there is nothing left to watch fill.
 static void sync_battery()
 {
   int8_t pct = battery_percent();
@@ -146,8 +147,21 @@ static void sync_battery()
 
   if (battery_charging())
   {
-    lv_label_set_text_fmt(s_batt_label, "%s %s", LV_SYMBOL_CHARGE,
-                          battery_full() ? "DOLU" : "SARJDA");
+    if (battery_full())
+    {
+      lv_label_set_text_fmt(s_batt_label, "%s %s", LV_SYMBOL_BATTERY_FULL, "DOLU");
+    }
+    else
+    {
+      static const char *FRAMES[] = {
+        LV_SYMBOL_BATTERY_EMPTY, LV_SYMBOL_BATTERY_1, LV_SYMBOL_BATTERY_2,
+        LV_SYMBOL_BATTERY_3, LV_SYMBOL_BATTERY_FULL,
+      };
+      const uint32_t FRAME_N  = sizeof(FRAMES) / sizeof(FRAMES[0]);
+      const uint32_t STEP_MS  = 450;
+      uint32_t frame = (millis() / STEP_MS) % FRAME_N;
+      lv_label_set_text_fmt(s_batt_label, "%s %s", LV_SYMBOL_CHARGE, FRAMES[frame]);
+    }
     lv_obj_set_style_text_color(s_batt_label, lv_color_hex(theme().accent), 0);
     return;
   }
