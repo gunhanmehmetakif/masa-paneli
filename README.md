@@ -2,6 +2,8 @@
 
 Masaya konan 4.3 inçlik dokunmatik ekran: bilgisayarda çalan şarkıyı gösterir ve yönetir, sistem durumunu izler, uygulamaları tek dokunuşla açar.
 
+**Guition JC4827W543** (ESP32-4827A043, 4.3 inç ESP32-S3 dokunmatik ekran kartı) için açık kaynak firmware ve Windows köprüsü.
+
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-000000?logo=espressif&logoColor=white)
 ![PlatformIO](https://img.shields.io/badge/PlatformIO-F5822A?logo=platformio&logoColor=white)
 ![LVGL](https://img.shields.io/badge/LVGL-8.4-343839)
@@ -9,7 +11,7 @@ Masaya konan 4.3 inçlik dokunmatik ekran: bilgisayarda çalan şarkıyı göste
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
 ![Lisans](https://img.shields.io/badge/Lisans-MIT-green)
 
-![Masa Paneli](docs/vitrin/kapak.png)
+![Masa Paneli: JC4827W543 üzerinde çalan, sistem ve cihaz sayfaları](docs/vitrin/kapak.png)
 
 ## Ne işe yarar
 
@@ -46,7 +48,19 @@ Ekranlar gerçek firmware arayüzünden alındı: arayüz kodu bilgisayarda derl
 | ![Çalan](docs/screenshots/1-calan-koyu.png) | ![Sistem](docs/screenshots/2-sistem-koyu.png) | ![Cihazlar](docs/screenshots/3-cihazlar-koyu.png) | ![Menü](docs/screenshots/4-menu-koyu.png) |
 | ![Çalan, açık](docs/screenshots/1-calan-acik.png) | ![Sistem, açık](docs/screenshots/2-sistem-acik.png) | ![Cihazlar, açık](docs/screenshots/3-cihazlar-acik.png) | ![Menü, açık](docs/screenshots/4-menu-acik.png) |
 
+## İlk sürüm
+
+Panelin ilk çalışan hali, mağazadaki tezgâhta: dizüstünde YouTube Music çalıyor, panel şarkıyı ve kapağı gösteriyor, dokununca duraklatıp geçiyor. Arayüz o zaman mavi temalıydı, köşede FPS sayacı duruyordu; sonra yukarıdaki haline geldi.
+
+<p align="center">
+  <a href="docs/vitrin/ilk-surum.mp4"><img src="docs/vitrin/ilk-surum.gif" alt="JC4827W543 ilk sürüm: panel bilgisayarda çalan şarkıyı gösteriyor ve duraklatıyor" width="360"></a>
+  <br>
+  <sub>Sesli tam video (25 sn): <a href="docs/vitrin/ilk-surum.mp4">ilk-surum.mp4</a></sub>
+</p>
+
 ## Donanım
+
+Kart Guition JC4827W543. Bu kartla uğraşan biri için en işe yarar kısım muhtemelen [`docs/donanim.md`](docs/donanim.md): ölçülerek doğrulanmış pin haritası, GT911 dokunmatik adres tuzağı, USB CDC ayarı ve şemada yanlış verilen pil bölücüsü.
 
 - **Ekran kartı:** Guition JC4827W543 (ESP32-S3, 4 MB flash, 8 MB PSRAM, 480x272 IPS NV3041A, GT911 kapasitif dokunmatik, NS4168 ses amfisi, pil girişi).
 - **Pil:** 3.7 V Li-ion (denemede 3000 mAh, ekran sürekli açıkken yaklaşık 9 saat).

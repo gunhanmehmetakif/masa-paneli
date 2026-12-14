@@ -1,4 +1,4 @@
-# Donanım notu: Guition JC4827W543
+# Donanım notu: Guition JC4827W543 (ESP32-4827A043)
 
 Üretici model kodu ESP32-4827A043. 4.3 inç 480x272 IPS (NV3041A, QSPI), GT911 kapasitif dokunmatik, NS4168 I2S ses amfisi, ESP32-S3-WROOM-1 N4R8 (4 MB flash, 8 MB OPI PSRAM), pil girişi ve şarj devresi.
 
