@@ -4,7 +4,7 @@
 # Logs: build transcripts and the bridge's running record. Regenerated on
 # every run, so they are pure diff noise.
 *.log
-sideband/bridge/bridge.log*
+bridge/bridge.log*
 
 # Python
 __pycache__/
@@ -12,27 +12,15 @@ __pycache__/
 
 # Embedded audio sample for the clip_test speaker probe: 2.4 MB of generated
 # PCM from a real recording. Test scaffolding, not part of the firmware.
-sideband/firmware/src/clip_data.h
-
-# Vendor SDK bulk. 1-Demo carries whole copies of LVGL and Arduino_GFX
-# (237 MB); 8-Burn operation is a 16 MB Windows binary. Both are read-only
-# reference kept locally - the parts we actually consult (schematic, pin
-# table, datasheets, user manual) stay in the repo.
-JC4827W543/1-Demo/
-JC4827W543/8-Burn operation/
+firmware/src/clip_data.h
 
 # Windows shell droppings
 Thumbs.db
 desktop.ini
 
-# Third-party tool downloads shipped by the vendor (hex editor repack, CH340
-# driver, image converter). Not project material, and the licensing on at
-# least one of them is doubtful.
-JC4827W543/7-Character&Picture_Molding_Tool/
-
 # Wi-Fi credentials for bring-up. The repository is on GitHub; real network
 # passwords stay on this machine. wifi_secrets.h.example shows the shape.
-sideband/firmware/src/wifi_secrets.h
+firmware/src/wifi_secrets.h
 
 # Last address the panel answered on. A local cache, not configuration.
-sideband/bridge/.panel_addr
+bridge/.panel_addr
